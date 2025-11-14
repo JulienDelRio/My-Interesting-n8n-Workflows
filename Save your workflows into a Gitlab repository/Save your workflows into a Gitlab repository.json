@@ -1,0 +1,735 @@
+{
+  "name": "Save your workflows into a Gitlab repository",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "53b4c93f-4920-4aa8-a33d-d5b96cf9a64d",
+      "name": "When clicking \"Test Workflow\"",
+      "type": "n8n-nodes-base.manualTrigger",
+      "position": [
+        -2160,
+        480
+      ],
+      "typeVersion": 1
+    },
+    {
+      "parameters": {
+        "fields": {
+          "values": [
+            {
+              "name": "repo.owner",
+              "stringValue": "owner-slug"
+            },
+            {
+              "name": "repo.name",
+              "stringValue": "repo-slug"
+            },
+            {
+              "name": "repo.branch",
+              "stringValue": "branch-slug"
+            },
+            {
+              "name": "repo.path",
+              "stringValue": "path"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "d6f877aa-228a-43b5-9ac0-241273ac9ab3",
+      "name": "Globals",
+      "type": "n8n-nodes-base.set",
+      "position": [
+        -1936,
+        480
+      ],
+      "typeVersion": 3.2
+    },
+    {
+      "parameters": {},
+      "id": "f13508f9-ed04-41bd-b1f8-6472ef1a66ea",
+      "name": "Result",
+      "type": "n8n-nodes-base.noOp",
+      "position": [
+        -1328,
+        192
+      ],
+      "typeVersion": 1
+    },
+    {
+      "parameters": {},
+      "id": "d6dfae53-1d18-47dd-a04b-63f0144958f6",
+      "name": "Current workflow",
+      "type": "n8n-nodes-base.noOp",
+      "position": [
+        -1312,
+        592
+      ],
+      "typeVersion": 1
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "id": "98eedb60-86ef-4556-aa33-330e3b8ba294",
+      "name": "Loop Over Workflows",
+      "type": "n8n-nodes-base.splitInBatches",
+      "position": [
+        -1536,
+        480
+      ],
+      "typeVersion": 3
+    },
+    {
+      "parameters": {
+        "resource": "file",
+        "operation": "get",
+        "owner": "={{ $('Globals').first().json.repo.owner }}",
+        "repository": "={{ $('Globals').first().json.repo.name }}",
+        "filePath": "={{ $('Globals').first().json.repo.path }}{{ $json.id }}.json",
+        "binaryPropertyName": "file-from-gitlab",
+        "additionalParameters": {
+          "reference": "={{ $('Globals').first().json.repo.branch }}"
+        }
+      },
+      "id": "33cdab3b-8809-44cc-89e2-80fb3fcd9837",
+      "name": "Get file",
+      "type": "n8n-nodes-base.gitlab",
+      "position": [
+        -1072,
+        592
+      ],
+      "executeOnce": true,
+      "typeVersion": 1,
+      "alwaysOutputData": false,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "var item = $json;\n\n// Check first if is error\nif (item.error) {\n  if (\"The resource you are requesting could not be found\" == item.error) {\n    item[\"status\"] = \"new\";\n  } else {\n    item[\"status\"] = \"error\";\n  }\n  return $input.item;\n}\n\n// If not error check file with saved version\nvar workflowFromN8n = item[\"workflow-from-n8n\"];\nvar workflowFromGitlab = item[\"workflow-from-gitlab\"];\nvar areEquals = objectsAreEquals(workflowFromN8n, workflowFromGitlab);\n\nif (areEquals) {\n  item[\"status\"] = \"same\";\n} else {\n  item[\"status\"] = \"diff\";\n}\n\n// Return Item\nreturn item;\n\n/**\n * Compare to objects\n * @param object1 \n * @param object2 \n * @returns true if the are the same without ignored fields\n */\nfunction objectsAreEquals(object1, object2) {\n  const objectKeys1 = Object.keys(object1);\n  const objectKeys2 = Object.keys(object2);\n\n  // If the numbers of fields are differents, the objects are differents\n  if (objectKeys1.length !== objectKeys2.length) {\n    return false;\n  }\n  for (const key of objectKeys1) {\n    // Define some fields to be ignored\n    var ignoreCurrent = false;\n    switch (key) {\n      case \"updatedAt\": // Changed because workflow change... not usefull\n      case \"global\": // changed for running reasons, no need to check\n        ignoreCurrent = true;\n    }\n\n    // If it's not an ignored field\n    if (!ignoreCurrent) {\n      const value1 = object1[key];\n      const value2 = object2[key];\n      const isBothAreObjects = isObject(value1) && isObject(value2);\n\n      // If it's objects recursive check\n      if (isBothAreObjects && !objectsAreEquals(value1, value2)) {\n        return false;\n      }\n\n      // If it's not objects, just compare values\n      if (!isBothAreObjects && value1 != value2) {\n        return false;\n      }\n    }\n  }\n  return true;\n}\n\n/**\n * Tool function to determine if an parameter is an object\n * @param object \n * @returns \n */\nfunction isObject(object) {\n  return object !== null && typeof object === \"object\";\n}\n"
+      },
+      "id": "956e3f21-a748-44f6-8c2b-09d49d15645e",
+      "name": "File status",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        -416,
+        560
+      ],
+      "typeVersion": 2
+    },
+    {
+      "parameters": {
+        "fields": {
+          "values": [
+            {
+              "name": "name",
+              "stringValue": "={{ $('Current workflow').item.json.name }}"
+            },
+            {
+              "name": "status",
+              "stringValue": "=Error : {{ $json.error }}"
+            }
+          ]
+        },
+        "include": "none",
+        "options": {}
+      },
+      "id": "9d318836-77d3-45fb-8970-3982c8b592c0",
+      "name": "Status error",
+      "type": "n8n-nodes-base.set",
+      "position": [
+        320,
+        768
+      ],
+      "typeVersion": 3.2
+    },
+    {
+      "parameters": {},
+      "id": "afdbd5a9-436e-4f86-8ec4-2cb361f301b0",
+      "name": "End Loop",
+      "type": "n8n-nodes-base.noOp",
+      "position": [
+        560,
+        544
+      ],
+      "typeVersion": 1
+    },
+    {
+      "parameters": {
+        "resource": "file",
+        "owner": "={{ $('Globals').first().json.repo.owner }}",
+        "repository": "={{ $('Globals').first().json.repo.name }}",
+        "filePath": "={{ $('Globals').first().json.repo.path }}{{ $json.id }}.json",
+        "fileContent": "={{ JSON.stringify($('Current workflow').item.json, null, 4) }}",
+        "commitMessage": "=Create file for workflow {{ $('Current workflow').item.json.name }}",
+        "branch": "={{ $('Globals').first().json.repo.branch }}",
+        "additionalParameters": {
+          "author": {
+            "name": "n8n"
+          }
+        }
+      },
+      "id": "0c862933-45ca-457d-b946-1eaa2ebbedb4",
+      "name": "Create file",
+      "type": "n8n-nodes-base.gitlab",
+      "position": [
+        64,
+        272
+      ],
+      "executeOnce": true,
+      "typeVersion": 1,
+      "alwaysOutputData": false,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "operation": "fromJson",
+        "binaryPropertyName": "file-from-gitlab",
+        "destinationKey": "workflow-from-gitlab",
+        "options": {}
+      },
+      "id": "4d67a49e-d229-436c-a2cd-50a6edbbd5bf",
+      "name": "Extract From File",
+      "type": "n8n-nodes-base.extractFromFile",
+      "position": [
+        -848,
+        480
+      ],
+      "typeVersion": 1
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "leftValue": "",
+                  "caseSensitive": true,
+                  "typeValidation": "strict"
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "leftValue": "={{ $json.status }}",
+                    "rightValue": "new"
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "new"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "leftValue": "",
+                  "caseSensitive": true,
+                  "typeValidation": "strict"
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "id": "0ff6e053-e89d-49fa-b8c8-3a51ffe016d8",
+                    "operator": {
+                      "name": "filter.operator.equals",
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "leftValue": "={{ $json.status }}",
+                    "rightValue": "same"
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "same"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "leftValue": "",
+                  "caseSensitive": true,
+                  "typeValidation": "strict"
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "id": "b6b954c3-e74c-4f60-8e9e-ac79d4b741f3",
+                    "operator": {
+                      "name": "filter.operator.equals",
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "leftValue": "={{ $json.status }}",
+                    "rightValue": "diff"
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "diff"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "error"
+        }
+      },
+      "id": "2c28b845-e751-4db8-bd40-0fa4a184ed45",
+      "name": "Switch",
+      "type": "n8n-nodes-base.switch",
+      "position": [
+        -160,
+        560
+      ],
+      "typeVersion": 3
+    },
+    {
+      "parameters": {
+        "resource": "file",
+        "operation": "edit",
+        "owner": "={{ $('Globals').first().json.repo.owner }}",
+        "repository": "={{ $('Globals').first().json.repo.name }}",
+        "filePath": "={{ $('Globals').first().json.repo.path }}{{ $json['workflow-from-n8n'].id }}.json",
+        "fileContent": "={{ JSON.stringify($json['workflow-from-n8n'], null, 4) }}",
+        "commitMessage": "=New file version for workflow {{ $json['workflow-from-n8n'].name }}",
+        "branch": "={{ $('Globals').first().json.repo.branch }}"
+      },
+      "id": "867ba477-00bd-4a2f-ae66-680b3e285634",
+      "name": "New file version",
+      "type": "n8n-nodes-base.gitlab",
+      "position": [
+        64,
+        432
+      ],
+      "executeOnce": true,
+      "typeVersion": 1,
+      "alwaysOutputData": false,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {},
+      "id": "aaeede43-e5bf-45ea-b2ff-1b1e80127bf1",
+      "name": "Error output to normal output",
+      "type": "n8n-nodes-base.noOp",
+      "position": [
+        -848,
+        688
+      ],
+      "typeVersion": 1
+    },
+    {
+      "parameters": {
+        "fields": {
+          "values": [
+            {
+              "name": "name",
+              "stringValue": "={{ $('Current workflow').item.json.name }}"
+            },
+            {
+              "name": "status",
+              "stringValue": "new"
+            }
+          ]
+        },
+        "include": "none",
+        "options": {}
+      },
+      "id": "ae693acf-f34d-437c-87c1-e628a098a9d0",
+      "name": "Status new",
+      "type": "n8n-nodes-base.set",
+      "position": [
+        320,
+        240
+      ],
+      "typeVersion": 3.2
+    },
+    {
+      "parameters": {
+        "fields": {
+          "values": [
+            {
+              "name": "name",
+              "stringValue": "={{ $('Current workflow').item.json.name }}"
+            },
+            {
+              "name": "status",
+              "stringValue": "diff"
+            }
+          ]
+        },
+        "include": "none",
+        "options": {}
+      },
+      "id": "1425f964-f918-41f9-be6b-0ed1968d3c60",
+      "name": "Status diff",
+      "type": "n8n-nodes-base.set",
+      "position": [
+        320,
+        400
+      ],
+      "typeVersion": 3.2
+    },
+    {
+      "parameters": {
+        "fields": {
+          "values": [
+            {
+              "name": "name",
+              "stringValue": "={{ $('Current workflow').item.json.name }}"
+            },
+            {
+              "name": "status",
+              "stringValue": "same"
+            }
+          ]
+        },
+        "include": "none",
+        "options": {}
+      },
+      "id": "8644968e-e85c-4318-a117-aec3fe8cfeaf",
+      "name": "Status same",
+      "type": "n8n-nodes-base.set",
+      "position": [
+        320,
+        544
+      ],
+      "typeVersion": 3.2
+    },
+    {
+      "parameters": {
+        "content": "## Check file\nGet the file.\nUse error output as normal output.\nSome code to analyse the file and set a status.",
+        "height": 587.9245283018865,
+        "width": 839.0943396226413
+      },
+      "id": "8c9055bf-4c5e-4ed0-b0d3-5ba3f9196f00",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        -1120,
+        288
+      ],
+      "typeVersion": 1
+    },
+    {
+      "parameters": {
+        "content": "## Save the data\nSave the data as new or edited file, ignored or note as error.",
+        "height": 806.2533692722375,
+        "width": 720.3234501347711
+      },
+      "id": "50cedbfc-2bd6-4414-a853-565ce9807d93",
+      "name": "Sticky Note1",
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        -176,
+        128
+      ],
+      "typeVersion": 1
+    },
+    {
+      "parameters": {
+        "filters": {},
+        "requestOptions": {}
+      },
+      "id": "7deed6ab-edf3-4d79-b195-5f1eafd589fe",
+      "name": "Retrieve all workflows",
+      "type": "n8n-nodes-base.n8n",
+      "position": [
+        -1728,
+        480
+      ],
+      "typeVersion": 1
+    },
+    {
+      "parameters": {
+        "fields": {
+          "values": [
+            {
+              "name": "workflow-from-gitlab",
+              "type": "objectValue",
+              "objectValue": "={{ $json['workflow-from-gitlab'] }}"
+            },
+            {
+              "name": "workflow-from-n8n",
+              "type": "objectValue",
+              "objectValue": "={{ $('Current workflow').item.json }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "514cf2a8-a0a2-4ec6-b57b-df850905ced3",
+      "name": "Save each version in a different field",
+      "type": "n8n-nodes-base.set",
+      "position": [
+        -640,
+        480
+      ],
+      "typeVersion": 3.2
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When clicking \"Test Workflow\"": {
+      "main": [
+        [
+          {
+            "node": "Globals",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Globals": {
+      "main": [
+        [
+          {
+            "node": "Retrieve all workflows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Current workflow": {
+      "main": [
+        [
+          {
+            "node": "Get file",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Over Workflows": {
+      "main": [
+        [
+          {
+            "node": "Result",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Current workflow",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get file": {
+      "main": [
+        [
+          {
+            "node": "Extract From File",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Error output to normal output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "File status": {
+      "main": [
+        [
+          {
+            "node": "Switch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Status error": {
+      "main": [
+        [
+          {
+            "node": "End Loop",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "End Loop": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Workflows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create file": {
+      "main": [
+        [
+          {
+            "node": "Status new",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Status error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract From File": {
+      "main": [
+        [
+          {
+            "node": "Save each version in a different field",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch": {
+      "main": [
+        [
+          {
+            "node": "Create file",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Status same",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "New file version",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Status error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "New file version": {
+      "main": [
+        [
+          {
+            "node": "Status diff",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Status error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Error output to normal output": {
+      "main": [
+        [
+          {
+            "node": "File status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Status new": {
+      "main": [
+        [
+          {
+            "node": "End Loop",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Status diff": {
+      "main": [
+        [
+          {
+            "node": "End Loop",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Status same": {
+      "main": [
+        [
+          {
+            "node": "End Loop",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Retrieve all workflows": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Workflows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save each version in a different field": {
+      "main": [
+        [
+          {
+            "node": "File status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "4001e0ae-6bf8-4010-a4f8-28dc2e56f127",
+  "meta": {
+    "instanceId": "854c212d3baca2d6108faeb1187a4f6d9a3e60117068e7e872ad5e663327af93"
+  },
+  "id": "R5zG1N1O9bPRGLr1",
+  "tags": []
+}
