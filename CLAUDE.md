@@ -11,7 +11,20 @@ This is a collection of n8n workflow configurations. Each workflow is stored as 
 - Each workflow lives in its own directory named after its purpose
 - Directory contains:
   - `*.json` - The n8n workflow configuration file (importable into n8n)
-  - Workflow documentation is embedded within the JSON as a sticky note node
+  - `README.md` - Comprehensive documentation for the workflow
+  - Some workflows may also include documentation embedded within the JSON as sticky note nodes
+
+## Current Workflows
+
+1. **Transparent Tracking Pixel for Email Open Detection**
+   - Serves 1x1 transparent PNG via webhook to track email opens
+   - Accepts query parameters to identify recipients
+   - Useful for email campaign tracking and analytics
+
+2. **Save Your Workflows into a GitLab Repository**
+   - Automatically backs up all n8n workflows to GitLab
+   - Smart comparison detects changes between n8n and GitLab versions
+   - Provides version control and collaboration for workflows
 
 ## n8n Workflow Format
 
