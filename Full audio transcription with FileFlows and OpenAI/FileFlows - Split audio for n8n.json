@@ -1,0 +1,78 @@
+{
+  "Name": "Split audio for n8n",
+  "Type": 0,
+  "Revision": 31,
+  "Description": "Custom file based flow.",
+  "Icon": "fas fa-file",
+  "Properties": {
+    "Fields": [],
+    "Variables": {}
+  },
+  "Parts": [
+    {
+      "Uid": "df1994bd-8229-4b08-a820-4f1367fdf89c",
+      "Name": "Split segments",
+      "Color": "",
+      "ReadOnly": false,
+      "FlowElementUid": "FileFlows.BasicNodes.Functions.Function",
+      "xPos": 670,
+      "yPos": 120,
+      "Icon": "svg:javascript",
+      "Label": "Function",
+      "Inputs": 1,
+      "Outputs": 1,
+      "OutputConnections": [
+        {
+          "Input": 1,
+          "Output": 1,
+          "InputNode": "c4e0afe7-b634-420a-99c3-14f6aa1a60a4"
+        }
+      ],
+      "Type": 2,
+      "Model": {
+        "Outputs": 1,
+        "Code": "// 1) Get FFmpeg\nlet ffmpeg = Flow.GetToolPath(\u0027ffmpeg\u0027);\nlet outputPattern = Flow.TempPath \u002B \u0027/segment_%03d.mp3\u0027;\n\nLogger.ILog(\u0027Splitting file into 15-minute segments...\u0027);\nLogger.ILog(\u0027Source file: \u0027 \u002B Variables.file.Name);\n\n// 2) Run FFmpeg: 900s = 15 minutes\nlet process = Flow.Execute({\n  command: ffmpeg,\n  argumentList: [\n    \u0027-i\u0027, Variables.file.FullName,\n    \u0027-f\u0027, \u0027segment\u0027,\n    \u0027-segment_time\u0027, \u0027900\u0027,\n    \u0027-c\u0027, \u0027copy\u0027,\n    \u0027-reset_timestamps\u0027, \u00271\u0027,\n    outputPattern\n  ]\n});\n\nif (process.exitCode !== 0) {\n  Logger.ELog(\u0027FFmpeg error\u0027);\n  if (process.standardError) Logger.ELog(process.standardError);\n  return -1; // FileFlows failure\n}\n\nLogger.ILog(\u0027Splitting finished successfully!\u0027);\n\n// 3) .NET imports (only once)\nlet System = importNamespace(\u0027System\u0027);\nlet IO = importNamespace(\u0027System.IO\u0027);\n\n// 4) Final output folder on your NAS\nlet outputDir = \u0027/media/segments/\u0027 \u002B Variables.file.Orig.NameNoExtension;\nif (!IO.Directory.Exists(outputDir)) {\n  IO.Directory.CreateDirectory(outputDir);\n  Logger.ILog(\u0027Directory created: \u0027 \u002B outputDir);\n}\n\n// 5) List segments generated in TempPath (return: string[])\nlet segmentPaths = IO.Directory.GetFiles(Flow.TempPath, \u0027segment_*.mp3\u0027);\nlet count = segmentPaths.length; // JS array =\u003E .length\nLogger.ILog(\u0027Number of segments found: \u0027 \u002B count);\n\nif (count === 0) {\n  Logger.ELog(\u0027No segment generated, aborting.\u0027);\n  return -1;\n}\n\n// 6) Copy each segment to the final folder \u002B publish the list\nlet outputFiles = [];\nfor (let i = 0; i \u003C count; i\u002B\u002B) {\n  let src = segmentPaths[i];\n  let name = IO.Path.GetFileName(src);\n  let dst = outputDir \u002B \u0027/\u0027 \u002B name;\n  IO.File.Copy(src, dst, true);\n  outputFiles.push(dst);\n  Logger.ILog(\u0027Copied: \u0027 \u002B name \u002B \u0027 \u2192 \u0027 \u002B outputDir);\n}\n\n// 7) Expose outputs via a property (readable by the API / n8n)\nFlow.SetProperty(\u0027outputFiles\u0027, JSON.stringify(outputFiles));\n\n// (Optional) Runner info\nFlow.AdditionalInfoRecorder(\u0027Generated segments\u0027, count, 5);\n\nLogger.ILog(\u0027Output files saved in property: outputFiles\u0027);\nLogger.ILog(\u0027All segments are available in: \u0027 \u002B outputDir);\nreturn 1;"
+      }
+    },
+    {
+      "Uid": "cc66bb45-89c2-4420-915d-7ac75daca47f",
+      "Name": "Upload Audio File",
+      "Color": "",
+      "ReadOnly": false,
+      "FlowElementUid": "FileFlows.AudioNodes.AudioFile",
+      "xPos": 670,
+      "yPos": 10,
+      "Icon": "fas fa-music",
+      "Label": "Audio File",
+      "Inputs": 0,
+      "Outputs": 1,
+      "OutputConnections": [
+        {
+          "Input": 1,
+          "Output": 1,
+          "InputNode": "df1994bd-8229-4b08-a820-4f1367fdf89c"
+        }
+      ],
+      "Type": 0,
+      "Model": {}
+    },
+    {
+      "Uid": "c4e0afe7-b634-420a-99c3-14f6aa1a60a4",
+      "Name": "Send results to n8n v2",
+      "Color": "",
+      "ReadOnly": false,
+      "FlowElementUid": "FileFlows.BasicNodes.Functions.Function",
+      "xPos": 670,
+      "yPos": 250,
+      "Icon": "svg:javascript",
+      "Label": "Function",
+      "Inputs": 1,
+      "Outputs": 1,
+      "Type": 2,
+      "Model": {
+        "Outputs": 1,
+        "Code": "const url = Variables.callbackUrl;\nconst base = \u0027/media/segments\u0027;\nconst prefix = Variables.file?.NameNoExtension;\nif (!prefix) throw Flow.Fail(\u0027invalid prefix\u0027);\n\n// 1) Find the segments directory\nconst findDir = Flow.Execute({\n  command: \u0027bash\u0027, workingDirectory: Flow.TempPath, timeout: 30,\n  argumentList: [\u0027-lc\u0027, \u0060ls -1d ${base}/${prefix}* 2\u003E/dev/null | sort | tail -n 1\u0060]\n});\nconst dir = (findDir.standardOutput || \u0027\u0027).trim();\nif (!dir) throw Flow.Fail(\u0027Segments directory not found\u0027);\n\n// 2) List all segments\nconst findFiles = Flow.Execute({\n  command: \u0027bash\u0027, workingDirectory: Flow.TempPath, timeout: 30,\n  argumentList: [\u0027-lc\u0027, \u0060ls -1 ${dir}/segment_* 2\u003E/dev/null\u0060]\n});\nconst files = (findFiles.standardOutput || \u0027\u0027).trim().split(\u0027\\n\u0027).filter(Boolean);\nif (files.length === 0) throw Flow.Fail(\u0027No segment found\u0027);\n\n// 3) Determine a simple mime type from extension (default: octet-stream)\n// moved\n\n// 4) Build the CURL request (single execution)\nconst args = [\n  \u0027-X\u0027, \u0027POST\u0027,\n  \u0027-H\u0027, \u0027Authorization: Bearer \u0027 \u002B (Variables.ApiToken || \u0027\u0027)\n  // Do NOT set Content-Type here: curl handles it with -F (boundary)\n];\n\n// Add each file as files[]=...\nfor (const f of files) {\n  let mimeType;\n  const lower = (f.split(\u0027.\u0027).pop() || \u0027\u0027).toLowerCase();\n  if (lower === \u0027mp3\u0027) mimeType = \u0027audio/mpeg\u0027;\n  else if (lower === \u0027m4a\u0027 || lower === \u0027mp4\u0027) mimeType = \u0027audio/mp4\u0027;\n  else if (lower === \u0027wav\u0027) mimeType = \u0027audio/wav\u0027;\n  else if (lower === \u0027ogg\u0027) mimeType = \u0027audio/ogg\u0027;\n  else mimeType = \u0027application/octet-stream\u0027;\n  args.push(\u0027-F\u0027, \u0060files[]=@${f};type=${mimeType}\u0060);\n}\n\n// Additional fields (text) \u2014 use --form-string to avoid @ interpretation\nargs.push(\n  \u0027--form-string\u0027, \u0060original=${Variables.file?.OriginalName || \u0027\u0027}\u0060,\n  \u0027--form-string\u0027, \u0060segment_dir=${dir}\u0060,\n  \u0027--form-string\u0027, \u0060segment_count=${files.length}\u0060\n);\n\n// 5) Execute\nconst res = Flow.Execute({\n  command: \u0027curl\u0027, workingDirectory: Flow.TempPath, timeout: Math.max(180, 20 * files.length),\n  argumentList: [...args, url]\n});\n\nLogger.ILog(\u0060curl exit=${res.exitCode}\u0060);\nLogger.ILog(\u0060curl stdout: ${res.standardOutput}\u0060);\nLogger.ILog(\u0060curl stderr: ${res.standardError}\u0060);\n\nif (res.exitCode !== 0) throw Flow.Fail(\u0027Multipart upload failed\u0027);\n\nreturn 1;"
+      }
+    }
+  ]
+}
